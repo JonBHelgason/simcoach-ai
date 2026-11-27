@@ -1,4 +1,4 @@
-const CACHE_NAME = 'simcoach-static-v2';
+const CACHE_NAME = 'simcoach-static-v3';
 const SHARE_CACHE = 'simcoach-shared-v1';
 
 self.addEventListener('install', (event) => {

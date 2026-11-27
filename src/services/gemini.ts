@@ -99,7 +99,8 @@ async function callGeminiJson<T>(
   model: string,
   parts: GeminiPart[],
   systemInstruction: string,
-  temperature = 0.35
+  temperature = 0.35,
+  onModelFallback?: (workingModel: string) => void
 ): Promise<T> {
   let activeModel = model;
   let res = await rawGeminiRequest(
@@ -110,8 +111,11 @@ async function callGeminiJson<T>(
     temperature
   );
 
-  // Auto-recover if the saved model was deprecated/retired by Google
-  if (!res.ok && (res.status === 404 || res.status === 400 || res.status === 403)) {
+  // Auto-recover if the saved model was deprecated/retired OR has Free-Tier limit: 0 (e.g. Pro models on free keys)
+  if (
+    !res.ok &&
+    (res.status === 404 || res.status === 400 || res.status === 403 || res.status === 429)
+  ) {
     let errText = '';
     try {
       const clone = await res.clone().json();
@@ -119,20 +123,32 @@ async function callGeminiJson<T>(
     } catch {
       // ignore
     }
-    if (/no longer available|not found|not supported|deprecated/i.test(errText)) {
-      // First check if Google's error itself suggests a replacement model
-      const suggested = errText.match(/models\/([a-z0-9._-]+)/gi);
+    const isModelUnavailable =
+      /no longer available|not found|not supported|deprecated/i.test(errText);
+    const isFreeTierZeroQuota =
+      res.status === 429 && /limit:\s*0|free_tier/i.test(errText);
+
+    if (isModelUnavailable || isFreeTierZeroQuota) {
       const candidates: string[] = [];
-      if (suggested && suggested.length >= 2) {
-        candidates.push(suggested[1].replace(/^models\//i, ''));
+      // Always try fast Free-Tier Flash models first
+      for (const preferred of [
+        'gemini-2.5-flash',
+        'gemini-2.5-flash-lite',
+        'gemini-3-flash-preview',
+      ]) {
+        if (preferred !== activeModel) candidates.push(preferred);
       }
       const liveModels = await listAvailableGeminiModels(apiKey);
       for (const m of liveModels) {
-        if (m.id !== activeModel && !candidates.includes(m.id)) {
+        if (
+          m.id !== activeModel &&
+          !candidates.includes(m.id) &&
+          (!isFreeTierZeroQuota || /flash/i.test(m.id))
+        ) {
           candidates.push(m.id);
         }
       }
-      for (const fallback of candidates.slice(0, 3)) {
+      for (const fallback of candidates.slice(0, 4)) {
         const retry = await rawGeminiRequest(
           apiKey,
           fallback,
@@ -143,6 +159,7 @@ async function callGeminiJson<T>(
         if (retry.ok) {
           res = retry;
           activeModel = fallback;
+          onModelFallback?.(fallback);
           break;
         }
       }
@@ -181,14 +198,17 @@ export async function testGeminiKey(
   try {
     const models = await listAvailableGeminiModels(apiKey);
     const hasSelected = models.some((m) => m.id === model);
-    const chosen = hasSelected ? model : models[0]?.id || model;
+    let chosen = hasSelected ? model : models[0]?.id || 'gemini-2.5-flash';
 
     const res = await callGeminiJson<{ status: string }>(
       apiKey,
       chosen,
       [{ text: 'Reply with {"status":"ready"}' }],
       'Respond only with valid JSON.',
-      0
+      0,
+      (working) => {
+        chosen = working;
+      }
     );
     return {
       ok: Boolean(res?.status),
@@ -196,7 +216,7 @@ export async function testGeminiKey(
       recommendedModel: chosen !== model ? chosen : undefined,
       message:
         chosen !== model
-          ? `Connected! Switched from retired ${model} → ${chosen}.`
+          ? `Connected! Automatically switched to Free-Tier model: ${chosen}.`
           : `Connected to ${chosen} successfully.`,
     };
   } catch (err) {

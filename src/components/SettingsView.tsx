@@ -29,10 +29,10 @@ interface SettingsViewProps {
 }
 
 const DEFAULT_GEMINI_MODELS: GeminiModelInfo[] = [
-  { id: 'gemini-2.5-flash', displayName: 'Gemini 2.5 Flash (Fast & Recommended)' },
+  { id: 'gemini-2.5-flash', displayName: 'Gemini 2.5 Flash (Free Tier · Recommended)' },
+  { id: 'gemini-2.5-flash-lite', displayName: 'Gemini 2.5 Flash-Lite (Free Tier · Ultra-Fast)' },
   { id: 'gemini-3-flash-preview', displayName: 'Gemini 3 Flash Preview (Fast Next-Gen)' },
-  { id: 'gemini-3.1-pro-preview', displayName: 'Gemini 3.1 Pro Preview (Deepest Coaching)' },
-  { id: 'gemini-2.5-flash-lite', displayName: 'Gemini 2.5 Flash-Lite (Ultra-Fast)' },
+  { id: 'gemini-3.1-pro-preview', displayName: 'Gemini 3.1 Pro Preview (Paid Billing Only)' },
 ];
 
 export const SettingsView: React.FC<SettingsViewProps> = ({
