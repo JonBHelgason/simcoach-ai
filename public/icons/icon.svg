@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <rect width="512" height="512" rx="112" fill="#050708"/>
+  <rect x="28" y="28" width="456" height="456" rx="88" fill="none" stroke="#1e2629" stroke-width="8"/>
+  <!-- Dot-matrix radar arc (Nothing Phone aesthetic + TrackMan arc) -->
+  <circle cx="256" cy="256" r="154" fill="none" stroke="#1b3a29" stroke-width="10" stroke-dasharray="12 16"/>
+  <path d="M 116 336 Q 238 110 388 188" fill="none" stroke="#22c55e" stroke-width="20" stroke-linecap="round"/>
+  <circle cx="388" cy="188" r="22" fill="#22c55e"/>
+  <circle cx="388" cy="188" r="10" fill="#050708"/>
+  <!-- Flag / Pin -->
+  <line x1="156" y1="364" x2="156" y2="168" stroke="#f3f4f6" stroke-width="14" stroke-linecap="round"/>
+  <path d="M 163 172 L 248 202 L 163 232 Z" fill="#ef4444"/>
+  <!-- Base cup -->
+  <ellipse cx="156" cy="370" rx="38" ry="12" fill="#22c55e" opacity="0.35"/>
+</svg>
