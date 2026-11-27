@@ -13,6 +13,48 @@ import type {
 
 const GEMINI_BASE = 'https://generativelanguage.googleapis.com/v1beta/models';
 
+export interface GeminiModelInfo {
+  id: string;
+  displayName: string;
+}
+
+export async function listAvailableGeminiModels(
+  apiKey: string
+): Promise<GeminiModelInfo[]> {
+  const res = await fetch(
+    `${GEMINI_BASE}?key=${encodeURIComponent(apiKey.trim())}`
+  );
+  if (!res.ok) return [];
+  const data = await res.json();
+  const rawModels: Array<{
+    name?: string;
+    displayName?: string;
+    supportedGenerationMethods?: string[];
+  }> = Array.isArray(data?.models) ? data.models : [];
+
+  return rawModels
+    .filter(
+      (m) =>
+        m.name &&
+        Array.isArray(m.supportedGenerationMethods) &&
+        m.supportedGenerationMethods.includes('generateContent') &&
+        /gemini/i.test(m.name) &&
+        !/embedding|tts|imagen|veo|robotics|computer-use|audio-only/i.test(m.name)
+    )
+    .map((m) => ({
+      id: m.name!.replace(/^models\//, ''),
+      displayName: m.displayName || m.name!.replace(/^models\//, ''),
+    }))
+    .sort((a, b) => {
+      // Prioritize newer Flash & Pro models at the top
+      const score = (id: string) =>
+        (/flash/i.test(id) ? 20 : /pro/i.test(id) ? 10 : 0) +
+        (/gemini-3|gemini-4/i.test(id) ? 10 : /2\.5/i.test(id) ? 5 : 0) -
+        (/lite/i.test(id) ? 2 : 0);
+      return score(b.id) - score(a.id);
+    });
+}
+
 interface GeminiPart {
   text?: string;
   inlineData?: {
@@ -21,13 +63,13 @@ interface GeminiPart {
   };
 }
 
-async function callGeminiJson<T>(
+async function rawGeminiRequest(
   apiKey: string,
   model: string,
   parts: GeminiPart[],
   systemInstruction: string,
-  temperature = 0.35
-): Promise<T> {
+  temperature: number
+): Promise<Response> {
   const endpoint = `${GEMINI_BASE}/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(apiKey)}`;
   const body = {
     systemInstruction: {
@@ -45,11 +87,67 @@ async function callGeminiJson<T>(
     },
   };
 
-  const res = await fetch(endpoint, {
+  return fetch(endpoint, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(body),
   });
+}
+
+async function callGeminiJson<T>(
+  apiKey: string,
+  model: string,
+  parts: GeminiPart[],
+  systemInstruction: string,
+  temperature = 0.35
+): Promise<T> {
+  let activeModel = model;
+  let res = await rawGeminiRequest(
+    apiKey,
+    activeModel,
+    parts,
+    systemInstruction,
+    temperature
+  );
+
+  // Auto-recover if the saved model was deprecated/retired by Google
+  if (!res.ok && (res.status === 404 || res.status === 400 || res.status === 403)) {
+    let errText = '';
+    try {
+      const clone = await res.clone().json();
+      errText = clone?.error?.message || '';
+    } catch {
+      // ignore
+    }
+    if (/no longer available|not found|not supported|deprecated/i.test(errText)) {
+      // First check if Google's error itself suggests a replacement model
+      const suggested = errText.match(/models\/([a-z0-9._-]+)/gi);
+      const candidates: string[] = [];
+      if (suggested && suggested.length >= 2) {
+        candidates.push(suggested[1].replace(/^models\//i, ''));
+      }
+      const liveModels = await listAvailableGeminiModels(apiKey);
+      for (const m of liveModels) {
+        if (m.id !== activeModel && !candidates.includes(m.id)) {
+          candidates.push(m.id);
+        }
+      }
+      for (const fallback of candidates.slice(0, 3)) {
+        const retry = await rawGeminiRequest(
+          apiKey,
+          fallback,
+          parts,
+          systemInstruction,
+          temperature
+        );
+        if (retry.ok) {
+          res = retry;
+          activeModel = fallback;
+          break;
+        }
+      }
+    }
+  }
 
   if (!res.ok) {
     let detail = `HTTP ${res.status}`;
@@ -59,7 +157,7 @@ async function callGeminiJson<T>(
     } catch {
       // ignore
     }
-    throw new Error(`Gemini API error: ${detail}`);
+    throw new Error(`Gemini API error (${activeModel}): ${detail}`);
   }
 
   const data = await res.json();
@@ -69,7 +167,6 @@ async function callGeminiJson<T>(
     throw new Error('Gemini returned an empty response.');
   }
 
-  // Strip optional markdown code fences if present
   const cleaned = rawText
     .replace(/^```(?:json)?\s*/i, '')
     .replace(/\s*```$/i, '')
@@ -80,18 +177,27 @@ async function callGeminiJson<T>(
 export async function testGeminiKey(
   apiKey: string,
   model: string
-): Promise<{ ok: boolean; message: string }> {
+): Promise<{ ok: boolean; message: string; models?: GeminiModelInfo[]; recommendedModel?: string }> {
   try {
+    const models = await listAvailableGeminiModels(apiKey);
+    const hasSelected = models.some((m) => m.id === model);
+    const chosen = hasSelected ? model : models[0]?.id || model;
+
     const res = await callGeminiJson<{ status: string }>(
       apiKey,
-      model,
+      chosen,
       [{ text: 'Reply with {"status":"ready"}' }],
       'Respond only with valid JSON.',
       0
     );
     return {
       ok: Boolean(res?.status),
-      message: `Connected to ${model} successfully.`,
+      models,
+      recommendedModel: chosen !== model ? chosen : undefined,
+      message:
+        chosen !== model
+          ? `Connected! Switched from retired ${model} → ${chosen}.`
+          : `Connected to ${chosen} successfully.`,
     };
   } catch (err) {
     return {
@@ -172,8 +278,14 @@ TRACKMAN D-PLANE RULES (for ${profile.handedness}-handed golfer):
 - Driver attack angle ideally +1° to +4°; Irons ideally -2° to -5°.
 
 TASK:
-Analyze the attached TrackMan simulator screen image(s). Image 1 is the full screen (showing hole/wind/lie/trajectory and data tiles). If Image 2 is provided, it is a zoomed high-res crop of the TrackMan data tiles for exact OCR.
+Analyze the attached TrackMan simulator screen image(s). Image 1 is the full screen (showing hole/wind/lie/trajectory, the selected club icon at the bottom-left like "8i"/"7i"/"Dr", target distance, and overhead green/dispersion view). If Image 2 is provided, it is a zoomed high-res crop of the TrackMan data tiles for exact OCR.
 Current bay mode: ${mode === 'range' ? 'PRACTICE RANGE' : 'VIRTUAL COURSE'}.
+
+CRITICAL OCR PARSING RULES:
+- TrackMan frequently displays European comma decimals like "108,4", "1,33", "3,3°", "15,8L". Always convert commas to JSON decimal points (108.4, 1.33, 3.3, -15.8).
+- SIDE values with "L" (e.g. "15,8L") MUST be NEGATIVE (-15.8); values with "R" (e.g. "12,2R") MUST be POSITIVE (+12.2).
+- Always look at the bottom-left club icon on Image 1 (e.g. "8i", "7i", "PW", "DR") to populate "metrics.club" even if the ROI crop only contains the numeric tiles.
+- If Club Path / Face Angle tiles are NOT shown on screen, set them to null and still give awesome coaching using Carry, Side miss, Smash Factor, Attack Angle, Spin Rate, and Ball Speed! (For example, an iron with +3.3° positive attack angle and 4190 rpm spin indicates hitting up / thinning or flipping instead of compressing downward at -3° to -5°!).
 
 Smart audio cadence ("shouldSpeak"):
 - Set shouldSpeak=true if: it's a noticeable miss/tweak, a 2+ shot repeating pattern appears, smash factor indicates off-center contact, OR in Virtual Course mode a new hole/approach setup needs a caddie recommendation.

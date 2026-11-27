@@ -393,12 +393,29 @@ export const ShotVisualizer: React.FC<ShotVisualizerProps> = ({
       ctx.fill();
     };
 
+    const hasClubDelivery =
+      metrics.clubPath != null || metrics.faceAngle != null;
+
     const drawDPlane = (t: number) => {
       const { ctx, w, h } = setupCanvas(dCanvas);
       if (!ctx) return;
 
       ctx.fillStyle = '#090d10';
       ctx.fillRect(0, 0, w, h);
+
+      if (!hasClubDelivery) {
+        ctx.fillStyle = '#64748b';
+        ctx.font = '700 11px system-ui, sans-serif';
+        ctx.textAlign = 'center';
+        ctx.fillText('NO PATH / FACE TILES', w / 2, h * 0.42);
+        ctx.fillStyle = '#94a3b8';
+        ctx.font = '500 10px system-ui, sans-serif';
+        ctx.fillText('Add Club Path & Face Angle', w / 2, h * 0.54);
+        ctx.fillText('in TrackMan TPS tiles to', w / 2, h * 0.64);
+        ctx.fillText('unlock live impact arrows', w / 2, h * 0.74);
+        ctx.textAlign = 'start';
+        return;
+      }
 
       const cx = w / 2;
       const cy = h * 0.54;

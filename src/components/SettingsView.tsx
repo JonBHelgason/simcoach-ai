@@ -9,7 +9,7 @@ import {
   Volume2,
   XCircle,
 } from 'lucide-react';
-import { testGeminiKey } from '../services/gemini';
+import { testGeminiKey, type GeminiModelInfo } from '../services/gemini';
 import { exportBackupJson, importBackupJson } from '../services/storage';
 import { speakCoach } from '../services/voice';
 import type {
@@ -28,10 +28,11 @@ interface SettingsViewProps {
   onReloadAll: () => Promise<void>;
 }
 
-const GEMINI_MODELS = [
-  { id: 'gemini-2.5-flash', label: 'Gemini 2.5 Flash (Recommended · Fast & Accurate)' },
-  { id: 'gemini-2.5-flash-lite', label: 'Gemini 2.5 Flash-Lite (Ultra-Fast / Lowest Cost)' },
-  { id: 'gemini-2.5-pro', label: 'Gemini 2.5 Pro (Deepest Coaching Reasoning)' },
+const DEFAULT_GEMINI_MODELS: GeminiModelInfo[] = [
+  { id: 'gemini-2.5-flash', displayName: 'Gemini 2.5 Flash (Fast & Recommended)' },
+  { id: 'gemini-3-flash-preview', displayName: 'Gemini 3 Flash Preview (Fast Next-Gen)' },
+  { id: 'gemini-3.1-pro-preview', displayName: 'Gemini 3.1 Pro Preview (Deepest Coaching)' },
+  { id: 'gemini-2.5-flash-lite', displayName: 'Gemini 2.5 Flash-Lite (Ultra-Fast)' },
 ];
 
 export const SettingsView: React.FC<SettingsViewProps> = ({
@@ -43,10 +44,22 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
 }) => {
   const [keyDraft, setKeyDraft] = useState(apiKey);
   const [testingKey, setTestingKey] = useState(false);
+  const [liveModels, setLiveModels] = useState<GeminiModelInfo[]>([]);
   const [testResult, setTestResult] = useState<{ ok: boolean; message: string } | null>(
     null
   );
   const [backupNotice, setBackupNotice] = useState<string | null>(null);
+
+  const modelOptions = React.useMemo(() => {
+    const merged = [...liveModels];
+    for (const m of DEFAULT_GEMINI_MODELS) {
+      if (!merged.some((x) => x.id === m.id)) merged.push(m);
+    }
+    if (profile.geminiModel && !merged.some((x) => x.id === profile.geminiModel)) {
+      merged.unshift({ id: profile.geminiModel, displayName: profile.geminiModel });
+    }
+    return merged;
+  }, [liveModels, profile.geminiModel]);
 
   const updateField = <K extends keyof GolferProfile>(
     field: K,
@@ -69,7 +82,13 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
     setTestResult(null);
     await onSaveApiKey(keyDraft);
     const res = await testGeminiKey(keyDraft.trim(), profile.geminiModel);
-    setTestResult(res);
+    if (res.models && res.models.length > 0) {
+      setLiveModels(res.models);
+    }
+    if (res.ok && res.recommendedModel) {
+      updateField('geminiModel', res.recommendedModel);
+    }
+    setTestResult({ ok: res.ok, message: res.message });
     setTestingKey(false);
   };
 
@@ -156,14 +175,14 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
         </div>
 
         <label className="field-label">
-          Gemini Model
+          Gemini Model {liveModels.length > 0 ? `(${liveModels.length} live models loaded)` : ''}
           <select
             value={profile.geminiModel}
             onChange={(e) => updateField('geminiModel', e.target.value)}
           >
-            {GEMINI_MODELS.map((m) => (
+            {modelOptions.map((m) => (
               <option key={m.id} value={m.id}>
-                {m.label}
+                {m.displayName} ({m.id})
               </option>
             ))}
           </select>

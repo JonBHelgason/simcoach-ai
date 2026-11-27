@@ -94,9 +94,15 @@ async function kvSet<T>(key: string, value: T): Promise<void> {
 export async function loadProfile(): Promise<GolferProfile> {
   const saved = await kvGet<Partial<GolferProfile>>('profile');
   if (!saved) return DEFAULT_PROFILE;
+  // Auto-migrate retired Gemini 2.5 Pro model to active Gemini 3.1 Pro Preview
+  const migratedModel =
+    saved.geminiModel === 'gemini-2.5-pro'
+      ? 'gemini-3.1-pro-preview'
+      : saved.geminiModel || DEFAULT_PROFILE.geminiModel;
   return {
     ...DEFAULT_PROFILE,
     ...saved,
+    geminiModel: migratedModel,
     clubs: saved.clubs && saved.clubs.length > 0 ? saved.clubs : DEFAULT_CLUBS,
   };
 }
