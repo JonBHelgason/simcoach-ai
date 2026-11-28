@@ -251,13 +251,13 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
           </label>
 
           <label className="field-label">
-            Units
+            Fallback Units (auto-read from TrackMan live)
             <select
               value={profile.units}
               onChange={(e) => updateField('units', e.target.value as UnitSystem)}
             >
-              <option value="imperial">Yards / mph</option>
               <option value="metric">Meters / km/h</option>
+              <option value="imperial">Yards / mph</option>
             </select>
           </label>
         </div>

@@ -258,6 +258,7 @@ export const App: React.FC = () => {
           >
             <Crosshair size={16} />
             <span>Bay</span>
+            {activeSession && <span className="nav-live-dot" title="TrackMan session active" />}
           </button>
           <button
             className={tab === 'plan' ? 'active' : ''}
@@ -293,7 +294,8 @@ export const App: React.FC = () => {
       </header>
 
       <main className="app-main">
-        {tab === 'bay' && (
+        {/* Keep BayView mounted across tab switches so PC Window Share / Camera stream stays alive */}
+        <div style={{ display: tab === 'bay' ? 'block' : 'none' }}>
           <BayView
             apiKey={apiKey}
             profile={profile}
@@ -309,7 +311,7 @@ export const App: React.FC = () => {
             onOpenSettings={() => setTab('settings')}
             onOpenPlan={() => setTab('plan')}
           />
-        )}
+        </div>
 
         {tab === 'plan' && (
           <PlanView

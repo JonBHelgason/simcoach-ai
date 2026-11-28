@@ -313,7 +313,7 @@ export const HistoryView: React.FC<HistoryViewProps> = ({
                                   <td>{s.metrics.club || '—'}</td>
                                   <td>
                                     {s.metrics.carry != null
-                                      ? `${s.metrics.carry}${distUnit}`
+                                      ? `${s.metrics.carry}${s.metrics.distanceUnit ?? distUnit}`
                                       : '—'}
                                   </td>
                                   <td>

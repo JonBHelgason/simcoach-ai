@@ -283,11 +283,20 @@ export async function analyzeTrackManFrame(params: {
   mode: SimMode;
   profile: GolferProfile;
   recentShots: ShotRecord[];
+  clubOverride?: string;
 }): Promise<CoachFeedback> {
-  const { apiKey, model, fullFrameBase64, roiCropBase64, mode, profile, recentShots } =
-    params;
+  const {
+    apiKey,
+    model,
+    fullFrameBase64,
+    roiCropBase64,
+    mode,
+    profile,
+    recentShots,
+    clubOverride,
+  } = params;
 
-  const systemInstruction = `You are SimCoach AI, an expert golf coach & tour caddie reading a live TrackMan simulator screen from a phone camera.
+  const systemInstruction = `You are SimCoach AI, an expert golf coach & tour caddie reading a live TrackMan simulator screen.
 ${formatProfileContext(profile)}
 
 TRACKMAN D-PLANE RULES (for ${profile.handedness}-handed golfer):
@@ -300,11 +309,15 @@ TRACKMAN D-PLANE RULES (for ${profile.handedness}-handed golfer):
 TASK:
 Analyze the attached TrackMan simulator screen image(s). Image 1 is the full screen (showing hole/wind/lie/trajectory, the selected club icon at the bottom-left like "8i"/"7i"/"Dr", target distance, and overhead green/dispersion view). If Image 2 is provided, it is a zoomed high-res crop of the TrackMan data tiles for exact OCR.
 Current bay mode: ${mode === 'range' ? 'PRACTICE RANGE' : 'VIRTUAL COURSE'}.
+${clubOverride ? `MANUAL CLUB OVERRIDE: The golfer explicitly selected "${clubOverride}" — use "${clubOverride}" as metrics.club even if TrackMan's UI icon says something else.` : 'CLUB DETECTION: Read the club from the TrackMan screen (e.g. bottom-left club icon badge like "8i", "7i", "PW", "Dr", or header label) and put it in metrics.club.'}
 
-CRITICAL OCR PARSING RULES:
+CRITICAL OCR & UNIT PARSING RULES:
+- ALWAYS read the exact unit labels printed beneath each TrackMan number! TrackMan frequently mixes units (e.g., meters "m" for Carry/Total/Side AND "mph" for Club/Ball Speed).
+- Populate "metrics.distanceUnit" as "m" or "yd" based strictly on what is printed on screen (never override with settings!).
+- Populate "metrics.speedUnit" as "mph", "km/h", or "m/s" based strictly on what is printed on screen.
+- In your headline and coaching tip, ALWAYS match the exact units shown on the TrackMan screen (e.g., if screen shows "108,4 m" and "89,8 mph", speak in meters for carry and mph for speed!).
 - TrackMan frequently displays European comma decimals like "108,4", "1,33", "3,3°", "15,8L". Always convert commas to JSON decimal points (108.4, 1.33, 3.3, -15.8).
 - SIDE values with "L" (e.g. "15,8L") MUST be NEGATIVE (-15.8); values with "R" (e.g. "12,2R") MUST be POSITIVE (+12.2).
-- Always look at the bottom-left club icon on Image 1 (e.g. "8i", "7i", "PW", "DR") to populate "metrics.club" even if the ROI crop only contains the numeric tiles.
 - If Club Path / Face Angle tiles are NOT shown on screen, set them to null and still give awesome coaching using Carry, Side miss, Smash Factor, Attack Angle, Spin Rate, and Ball Speed! (For example, an iron with +3.3° positive attack angle and 4190 rpm spin indicates hitting up / thinning or flipping instead of compressing downward at -3° to -5°!).
 
 Smart audio cadence ("shouldSpeak"):
@@ -317,12 +330,14 @@ Return ONLY valid JSON matching this exact schema:
   "screenType": "range_shot" | "course_shot" | "course_setup" | "non_shot",
   "shotQuality": "great" | "solid" | "tweak" | "miss",
   "shouldSpeak": boolean,
-  "headline": string, // 3 to 6 words max, e.g. "Pull-Fade · Out-to-In Path" or "Hole 7 · 154yd Into Wind"
-  "tip": string, // 1 to 2 crisp spoken sentences tailored to coaching style
+  "headline": string, // 3 to 6 words max, e.g. "Pull-Fade · Out-to-In Path" or "Hole 7 · 154m Into Wind"
+  "tip": string, // 1 to 2 crisp spoken sentences tailored to coaching style, using screen units
   "drillOrAdjust": string, // optional short 1-line cue or club/aim callout
   "patternNote": string, // optional trend vs recent shots, e.g. "3rd straight shot with open face (+3.2° avg)" or ""
   "metrics": {
     "club": string | null,
+    "distanceUnit": "m" | "yd" | null,
+    "speedUnit": "mph" | "km/h" | "m/s" | null,
     "carry": number | null,
     "total": number | null,
     "ballSpeed": number | null,
@@ -343,6 +358,7 @@ Return ONLY valid JSON matching this exact schema:
     "hole": number | null,
     "par": number | null,
     "distanceToPin": number | null,
+    "distanceUnit": "m" | "yd" | null,
     "elevation": string | null,
     "wind": string | null,
     "lie": string | null,
@@ -382,7 +398,7 @@ Omit or set null for any metric not visibly displayed on the TrackMan screen —
     0.3
   );
 
-  // Clean nulls -> undefined on metrics
+  // Clean nulls -> undefined on metrics & normalize OCR-detected units
   const cleanedMetrics: TrackManMetrics = {};
   if (raw.metrics) {
     for (const [k, v] of Object.entries(raw.metrics)) {
@@ -390,6 +406,25 @@ Omit or set null for any metric not visibly displayed on the TrackMan screen —
         (cleanedMetrics as Record<string, unknown>)[k] = v;
       }
     }
+  }
+  if (typeof cleanedMetrics.distanceUnit === 'string') {
+    const du = cleanedMetrics.distanceUnit.toLowerCase().trim();
+    cleanedMetrics.distanceUnit =
+      du === 'm' || du.startsWith('met') ? 'm' : du.startsWith('y') ? 'yd' : undefined;
+  }
+  if (typeof cleanedMetrics.speedUnit === 'string') {
+    const su = cleanedMetrics.speedUnit.toLowerCase().trim();
+    cleanedMetrics.speedUnit =
+      su.includes('mph')
+        ? 'mph'
+        : su.includes('km') || su.includes('kph')
+          ? 'km/h'
+          : su.includes('m/s')
+            ? 'm/s'
+            : undefined;
+  }
+  if (clubOverride) {
+    cleanedMetrics.club = clubOverride;
   }
   if (
     cleanedMetrics.faceToPath == null &&

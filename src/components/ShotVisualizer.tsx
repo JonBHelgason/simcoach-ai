@@ -182,7 +182,7 @@ export const ShotVisualizer: React.FC<ShotVisualizerProps> = ({
   const dplaneCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const [replayNonce, setReplayNonce] = useState(0);
 
-  const distUnit = units === 'metric' ? 'm' : 'yd';
+  const distUnit = metrics.distanceUnit ?? (units === 'metric' ? 'm' : 'yd');
   const cat = getClubCategory(metrics.club);
 
   const targetBars = useMemo(() => buildTargetBars(metrics), [metrics]);

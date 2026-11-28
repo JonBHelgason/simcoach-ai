@@ -100,6 +100,7 @@ export const BayView: React.FC<BayViewProps> = ({
   const [demoUseGemini, setDemoUseGemini] = useState<boolean>(false);
   const [demoIdx, setDemoIdx] = useState<number>(0);
   const [autoTrigger, setAutoTrigger] = useState<boolean>(true);
+  const [clubOverride, setClubOverride] = useState<string>('');
   const [editingRoi, setEditingRoi] = useState<boolean>(false);
   const [compactCamera, setCompactCamera] = useState<boolean>(false);
   const [isAnalyzing, setIsAnalyzing] = useState<boolean>(false);
@@ -151,8 +152,8 @@ export const BayView: React.FC<BayViewProps> = ({
   }, [demoMode, currentDemoScenario, demoIdx, profile.units, sessionActive]);
 
   const currentRoi = roiPresets[mode];
-  const distUnit = profile.units === 'metric' ? 'm' : 'yd';
-  const speedUnit = profile.units === 'metric' ? 'km/h' : 'mph';
+  const fallbackDistUnit = profile.units === 'metric' ? 'm' : 'yd';
+  const fallbackSpeedUnit = profile.units === 'metric' ? 'km/h' : 'mph';
 
   const maybeSpeak = useCallback(
     (feedback: CoachFeedback) => {
@@ -206,6 +207,7 @@ export const BayView: React.FC<BayViewProps> = ({
             mode,
             profile,
             recentShots: sessionShotsRef.current,
+            clubOverride: clubOverride || undefined,
           });
         }
 
@@ -255,6 +257,7 @@ export const BayView: React.FC<BayViewProps> = ({
       profile,
       onRecordShot,
       maybeSpeak,
+      clubOverride,
     ]
   );
 
@@ -449,6 +452,13 @@ export const BayView: React.FC<BayViewProps> = ({
         }
       : null);
 
+  const displayDistUnit =
+    displayFeedback?.metrics.distanceUnit ??
+    displayFeedback?.courseContext?.distanceUnit ??
+    fallbackDistUnit;
+  const displaySpeedUnit =
+    displayFeedback?.metrics.speedUnit ?? fallbackSpeedUnit;
+
   const statusLabel: Record<typeof monitor.status, string> = {
     off: 'Standby',
     starting: 'Starting cam…',
@@ -473,21 +483,37 @@ export const BayView: React.FC<BayViewProps> = ({
     <div className="view-stack bay-view">
       {/* Top Control Strip */}
       <div className="bay-top-bar">
-        <div className="segmented">
-          <button
-            className={mode === 'range' ? 'active' : ''}
-            onClick={() => handleModeSwitch('range')}
+        <div className="row-gap-sm">
+          <div className="segmented">
+            <button
+              className={mode === 'range' ? 'active' : ''}
+              onClick={() => handleModeSwitch('range')}
+            >
+              <Target size={15} />
+              Range
+            </button>
+            <button
+              className={mode === 'course' ? 'active' : ''}
+              onClick={() => handleModeSwitch('course')}
+            >
+              <Flag size={15} />
+              Course
+            </button>
+          </div>
+
+          <select
+            className="club-select"
+            value={clubOverride}
+            onChange={(e) => setClubOverride(e.target.value)}
+            title="Auto reads the TrackMan club icon on screen, or pick a club manually"
           >
-            <Target size={15} />
-            Range
-          </button>
-          <button
-            className={mode === 'course' ? 'active' : ''}
-            onClick={() => handleModeSwitch('course')}
-          >
-            <Flag size={15} />
-            Course
-          </button>
+            <option value="">Club: Auto (TrackMan)</option>
+            {profile.clubs.map((c) => (
+              <option key={c.id} value={c.name}>
+                Club: {c.name}
+              </option>
+            ))}
+          </select>
         </div>
 
         <button
@@ -872,7 +898,7 @@ export const BayView: React.FC<BayViewProps> = ({
                 )}
                 {displayFeedback.courseContext.distanceToPin != null && (
                   <span>
-                    {displayFeedback.courseContext.distanceToPin} {distUnit}
+                    {displayFeedback.courseContext.distanceToPin} {displayDistUnit}
                   </span>
                 )}
                 {displayFeedback.courseContext.wind && (
@@ -904,7 +930,7 @@ export const BayView: React.FC<BayViewProps> = ({
                   <span className="m-lbl">CARRY</span>
                   <span className="m-val">
                     {displayFeedback.metrics.carry ?? '--'}
-                    <small>{distUnit}</small>
+                    <small>{displayDistUnit}</small>
                   </span>
                 </div>
                 <div className="metric-tile">
@@ -943,7 +969,7 @@ export const BayView: React.FC<BayViewProps> = ({
                   <span className="m-lbl">BALL SPD</span>
                   <span className="m-val">
                     {displayFeedback.metrics.ballSpeed ?? '--'}
-                    <small>{speedUnit}</small>
+                    <small>{displaySpeedUnit}</small>
                   </span>
                 </div>
                 <div className="metric-tile">

@@ -43,6 +43,8 @@ export interface RoiPresets {
 
 export interface TrackManMetrics {
   club?: string;
+  distanceUnit?: 'm' | 'yd';
+  speedUnit?: 'mph' | 'km/h' | 'm/s';
   carry?: number;
   total?: number;
   ballSpeed?: number;
@@ -64,6 +66,7 @@ export interface CourseContext {
   hole?: number;
   par?: number;
   distanceToPin?: number;
+  distanceUnit?: 'm' | 'yd';
   elevation?: string;
   wind?: string;
   lie?: string;
