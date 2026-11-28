@@ -9,6 +9,7 @@ import {
   Flame,
   Hand,
   Home,
+  QrCode,
   Sparkles,
   Target,
   Trash2,
@@ -43,6 +44,7 @@ interface PlanViewProps {
   onDeletePlan: (planId: string) => Promise<void>;
   onSaveGripCheck: (check: GripCheckResult) => Promise<void>;
   onOpenSettings: () => void;
+  onSharePlanQr: (plan: TrainingPlan) => void;
 }
 
 function fileToBase64(file: File): Promise<string> {
@@ -69,6 +71,7 @@ export const PlanView: React.FC<PlanViewProps> = ({
   onDeletePlan,
   onSaveGripCheck,
   onOpenSettings,
+  onSharePlanQr,
 }) => {
   const [subTab, setSubTab] = useState<'plan' | 'grip' | 'drills'>('plan');
   const [drillFilter, setDrillFilter] = useState<DrillWhere>('range');
@@ -339,13 +342,22 @@ export const PlanView: React.FC<PlanViewProps> = ({
                 <h3>Next Bay Training Plan</h3>
               </div>
               {activePlan && (
-                <button
-                  className="icon-btn danger"
-                  title="Delete plan"
-                  onClick={() => onDeletePlan(activePlan.id)}
-                >
-                  <Trash2 size={15} />
-                </button>
+                <div className="row-gap-sm">
+                  <button
+                    className="icon-btn"
+                    title="Send plan to phone (QR code)"
+                    onClick={() => onSharePlanQr(activePlan)}
+                  >
+                    <QrCode size={16} className="accent-green" />
+                  </button>
+                  <button
+                    className="icon-btn danger"
+                    title="Delete plan"
+                    onClick={() => onDeletePlan(activePlan.id)}
+                  >
+                    <Trash2 size={15} />
+                  </button>
+                </div>
               )}
             </div>
 

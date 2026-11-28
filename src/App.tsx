@@ -4,6 +4,7 @@ import { BayView } from './components/BayView';
 import { HistoryView } from './components/HistoryView';
 import { ImportView } from './components/ImportView';
 import { PlanView } from './components/PlanView';
+import { QrHandoffModal } from './components/QrHandoffModal';
 import { SettingsView } from './components/SettingsView';
 import {
   consumeSharedFile,
@@ -39,6 +40,7 @@ import type {
   TrainingPlan,
 } from './types';
 import { verifyPlanAgainstSession } from './utils/golfAnalytics';
+import { decodeHandoffHash, type HandoffPayload } from './utils/qrHandoff';
 
 type Tab = 'bay' | 'plan' | 'import' | 'history' | 'settings';
 
@@ -55,6 +57,8 @@ export const App: React.FC = () => {
   const [gripCheck, setGripCheck] = useState<GripCheckResult | null>(null);
   const [activeSessionId, setActiveSessionId] = useState<string | null>(null);
   const [pendingSharedFile, setPendingSharedFile] = useState<File | null>(null);
+  const [qrPayload, setQrPayload] = useState<HandoffPayload | null>(null);
+  const [syncBanner, setSyncBanner] = useState<string | null>(null);
 
   const reloadAll = useCallback(async () => {
     const [k, p, r, sess, shots, savedPlans, savedGrip] = await Promise.all([
@@ -86,6 +90,50 @@ export const App: React.FC = () => {
         setTab('import');
       }
     });
+  }, [reloadAll]);
+
+  // Receive QR Code Handoff links (#handoff=...) on Nothing Phone (2)
+  useEffect(() => {
+    const processHash = async () => {
+      if (!window.location.hash.includes('handoff=')) return;
+      const decoded = await decodeHandoffHash(window.location.hash);
+      if (!decoded) return;
+
+      // Clear hash cleanly so refreshing doesn't re-trigger
+      window.history.replaceState(
+        null,
+        '',
+        `${window.location.pathname}${window.location.search}`
+      );
+
+      let parts: string[] = [];
+      if (decoded.session) {
+        await saveSession(decoded.session);
+        if (decoded.shots && decoded.shots.length > 0) {
+          await saveShotsBulk(decoded.shots);
+          parts.push(`${decoded.shots.length} shots from "${decoded.session.title}"`);
+        } else {
+          parts.push(`"${decoded.session.title}"`);
+        }
+      }
+      if (decoded.activePlan) {
+        const existing = await loadTrainingPlans();
+        const deduped = [
+          decoded.activePlan,
+          ...existing.filter((p) => p.id !== decoded.activePlan!.id),
+        ];
+        await saveTrainingPlans(deduped);
+        parts.push('Active Training Plan');
+      }
+
+      await reloadAll();
+      setSyncBanner(`Synced from TrackMan PC: ${parts.join(' + ')}!`);
+      setTab(decoded.kind === 'plan' && !decoded.session ? 'plan' : 'history');
+    };
+
+    processHash();
+    window.addEventListener('hashchange', processHash);
+    return () => window.removeEventListener('hashchange', processHash);
   }, [reloadAll]);
 
   const activeSession =
@@ -128,17 +176,29 @@ export const App: React.FC = () => {
 
     // Auto-grade active pending plan against this finished session
     const activePending = plans.find((p) => p.status === 'pending');
+    let nextActivePlan = activePending ?? undefined;
     if (activePending && sessionShots.length >= 2) {
       const verification = verifyPlanAgainstSession(
         activePending,
         ended,
         sessionShots
       );
+      nextActivePlan = { ...activePending, lastVerification: verification };
       const updatedPlans = plans.map((p) =>
-        p.id === activePending.id ? { ...p, lastVerification: verification } : p
+        p.id === activePending.id ? nextActivePlan! : p
       );
       setPlans(updatedPlans);
       await saveTrainingPlans(updatedPlans);
+    }
+
+    // Pop up End-of-Session QR Code Handoff automatically when shots were logged
+    if (sessionShots.length > 0) {
+      setQrPayload({
+        kind: 'session',
+        session: ended,
+        shots: sessionShots,
+        activePlan: nextActivePlan,
+      });
     }
 
     setActiveSessionId(null);
@@ -294,6 +354,15 @@ export const App: React.FC = () => {
       </header>
 
       <main className="app-main">
+        {syncBanner && (
+          <div className="saved-banner sync-toast">
+            <span>{syncBanner}</span>
+            <button className="btn-link" onClick={() => setSyncBanner(null)}>
+              Dismiss
+            </button>
+          </div>
+        )}
+
         {/* Keep BayView mounted across tab switches so PC Window Share / Camera stream stays alive */}
         <div style={{ display: tab === 'bay' ? 'block' : 'none' }}>
           <BayView
@@ -326,6 +395,9 @@ export const App: React.FC = () => {
             onDeletePlan={handleDeletePlan}
             onSaveGripCheck={handleSaveGripCheck}
             onOpenSettings={() => setTab('settings')}
+            onSharePlanQr={(plan) =>
+              setQrPayload({ kind: 'plan', activePlan: plan })
+            }
           />
         )}
 
@@ -349,6 +421,14 @@ export const App: React.FC = () => {
             allShots={allShots}
             onSaveDebrief={handleSaveDebrief}
             onDeleteSession={handleDeleteSession}
+            onShareSessionQr={(session, shots) =>
+              setQrPayload({
+                kind: 'session',
+                session,
+                shots,
+                activePlan: activePlan ?? undefined,
+              })
+            }
           />
         )}
 
@@ -400,6 +480,7 @@ export const App: React.FC = () => {
           <span>Coach</span>
         </button>
       </nav>
+      <QrHandoffModal payload={qrPayload} onClose={() => setQrPayload(null)} />
     </div>
   );
 };

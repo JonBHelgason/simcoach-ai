@@ -4,6 +4,7 @@ import {
   ChevronDown,
   ChevronUp,
   History,
+  QrCode,
   Sparkles,
   Trash2,
 } from 'lucide-react';
@@ -63,6 +64,7 @@ interface HistoryViewProps {
   allShots: ShotRecord[];
   onSaveDebrief: (sessionId: string, debrief: SessionDebrief) => Promise<void>;
   onDeleteSession: (sessionId: string) => Promise<void>;
+  onShareSessionQr: (session: SessionRecord, shots: ShotRecord[]) => void;
 }
 
 export const HistoryView: React.FC<HistoryViewProps> = ({
@@ -72,6 +74,7 @@ export const HistoryView: React.FC<HistoryViewProps> = ({
   allShots,
   onSaveDebrief,
   onDeleteSession,
+  onShareSessionQr,
 }) => {
   const [subTab, setSubTab] = useState<'sessions' | 'trends'>('sessions');
   const [expandedId, setExpandedId] = useState<string | null>(
@@ -209,6 +212,16 @@ export const HistoryView: React.FC<HistoryViewProps> = ({
                       </span>
                     </div>
                     <div className="row-gap-sm">
+                      <button
+                        className="icon-btn"
+                        title="Send session to phone (QR code)"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          onShareSessionQr(session, shots);
+                        }}
+                      >
+                        <QrCode size={16} className="accent-green" />
+                      </button>
                       <button
                         className="icon-btn danger"
                         title="Delete session"
